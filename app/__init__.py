@@ -130,8 +130,8 @@ def create_app(test_config=None):
         
         # Only check if user is authenticated
         if current_user.is_authenticated:
-            # Allow /admin routes and static files
-            allowed_prefixes = ('/admin', '/static', '/stats', '/list-files')
+            # Allow /admin routes, API endpoints, and static files
+            allowed_prefixes = ('/admin', '/static', '/stats', '/list-files', '/api')
             if not request.path.startswith(allowed_prefixes):
                 logout_user()
                 app.logger.info(f"Auto-logout: Admin left protected area ({request.path})")
