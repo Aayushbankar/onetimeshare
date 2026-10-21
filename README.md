@@ -41,10 +41,21 @@
 **Timeline**: December 24, 2025 → January 24, 2026
 **Tech Stack**:
 - **Backend**: Python / Flask
-- **Storage**: Dockerized Redis (Ephemeral storage)
-- **Containerization**: Docker
-- **UI**: Bootstrap
+- **Storage**: Dockerized Redis (Ephemeral state) + MinIO / AWS S3 (Encrypted Object Store)
+- **Containerization**: Docker & Docker Compose (cgroups v2)
+- **Telemetry**: Serverless FaaS Cold-Start & Memory Reclamation Monitor
+- **Cryptography**: ChaCha20-Poly1305 AEAD + Argon2id KDF
 - **CI/CD**: GitHub Actions
+
+---
+
+## ⚡ CloudStash: Enterprise S3 & FaaS Telemetry Engine
+
+Built to address **Cloud Secret Sprawl** and **Serverless Resource Waste** (aligned with GTU DI05016031):
+- **Zero-Knowledge S3 Storage**: Encrypts files in 64KB streaming chunks using ChaCha20-Poly1305 before persisting to S3/MinIO. No plaintext ever touches disk or cloud buckets.
+- **Guaranteed Atomic Destruction**: Both the S3 ciphertext object and Redis metadata hash are atomically purged the exact instant streaming download completes.
+- **Serverless FaaS Cold-Start & Memory Reclamation Monitor**: Real-time cgroups v2 kernel inspection measuring container spawn latency ($T_{\text{cold}}$ vs $T_{\text{warm}}$), peak footprint (`memory.peak`), and active post-execution memory reclamation (`memory.current`).
+- **Interactive Telemetry Dashboard**: Access live benchmarks and telemetry runs at `/admin/telemetry`.
 
 ---
 
