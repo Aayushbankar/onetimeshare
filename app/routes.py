@@ -81,6 +81,7 @@ s3_service = None
 if getattr(Config, 'STORAGE_BACKEND', 'local') == 's3':
     try:
         s3_service = S3Service()
+        s3_service.ensure_bucket()
     except Exception as e:
         s3_service = None
 
@@ -529,7 +530,10 @@ def telemetry_stats():
     }), 200
 
 
+from app.extensions import csrf
+
 @bp.route('/api/v1/telemetry/benchmark', methods=['POST'])
+@csrf.exempt
 @limiter.limit("10 per minute")
 def telemetry_benchmark():
     """Trigger a comparative benchmark: 1 Cold Start vs N Warm Starts."""

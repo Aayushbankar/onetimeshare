@@ -1,7 +1,10 @@
 import os 
 import secrets
 from datetime import timedelta
+from dotenv import load_dotenv
 from werkzeug.security import check_password_hash, generate_password_hash
+
+load_dotenv()
 
 class Config:
     

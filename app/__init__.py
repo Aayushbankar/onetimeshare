@@ -11,14 +11,12 @@ from flask_jwt_extended import JWTManager
 
 
 
-from .extensions import limiter
+from .extensions import limiter, csrf
 from flask_limiter.util import get_remote_address
 
 from .middleware.security_headers import SecurityHeaders
-from flask_wtf.csrf import CSRFProtect
 
 security_headers = SecurityHeaders()
-csrf = CSRFProtect()
 
 # Initialize extensions (no SQLAlchemy needed!)
 login_manager = LoginManager()

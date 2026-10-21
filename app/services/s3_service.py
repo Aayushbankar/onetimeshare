@@ -120,6 +120,7 @@ class S3Service:
             extra_args["Metadata"] = {str(k): str(v) for k, v in metadata.items()}
 
         try:
+            self.ensure_bucket()
             if isinstance(file_data, bytes):
                 self.client.put_object(
                     Bucket=self.bucket_name,

@@ -2,8 +2,11 @@ import os
 import logging
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
+from flask_wtf.csrf import CSRFProtect
 
 logger = logging.getLogger(__name__)
+
+csrf = CSRFProtect()
 
 # Check if rate limiting is enabled (default True, set RATELIMIT_ENABLED=false to disable)
 _ratelimit_enabled = os.environ.get('RATELIMIT_ENABLED', 'true').lower() == 'true'
