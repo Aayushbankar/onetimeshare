@@ -80,6 +80,7 @@ class RedisService:
                     "encryption_nonce": metadata.get("encryption_nonce", ""),
                     "encryption_key": metadata.get("encryption_key", ""),
                     "encryption_salt": metadata.get("encryption_salt", ""),
+                    "storage_backend": metadata.get("storage_backend", "local"),
                 }) 
                 self.redis_client.expire(token,str(Config.REDIS_TTL))
             

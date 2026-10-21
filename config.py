@@ -60,7 +60,14 @@ class Config:
     RATELIMIT_DEFAULT = "100 per hour"
     RATELIMIT_ENABLED = os.environ.get('RATELIMIT_ENABLED', 'true').lower() == 'true'
 
-
+    # ===== CLOUD STORAGE / S3 BACKEND =====
+    STORAGE_BACKEND = os.environ.get('STORAGE_BACKEND', 'local').lower()
+    S3_ENDPOINT_URL = os.environ.get('S3_ENDPOINT_URL', 'http://localhost:9000')
+    S3_ACCESS_KEY = os.environ.get('S3_ACCESS_KEY', 'minioadmin')
+    S3_SECRET_KEY = os.environ.get('S3_SECRET_KEY', 'minioadmin')
+    S3_BUCKET_NAME = os.environ.get('S3_BUCKET_NAME', 'onetimeshare-vault')
+    S3_REGION = os.environ.get('S3_REGION', 'us-east-1')
+    S3_USE_SSL = os.environ.get('S3_USE_SSL', 'false').lower() == 'true'
 
     SESSION_COOKIE_HTTPONLY = True
     # Only require HTTPS in production. Default to False for local dev.

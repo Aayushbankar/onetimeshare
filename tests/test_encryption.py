@@ -13,8 +13,10 @@ from cryptography.exceptions import InvalidTag
 # Add project root to path BEFORE imports
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import config
+
 # Mock Config before importing encryption_utils
-class MockConfig:
+class MockConfig(config.Config):
     ARGON2_TIME_COST = 1  # Fast for testing
     ARGON2_MEMORY_COST = 1024  # Low memory for testing
     ARGON2_PARALLELISM = 1
@@ -22,13 +24,13 @@ class MockConfig:
     ADMIN_USERNAME = "admin"
     REDIS_HOST = "localhost"
     REDIS_PORT = 6379
+    REDIS_DB = 0
     RATELIMIT_ENABLED = False
     SECRET_KEY = "test-secret"
     JWT_SECRET_KEY = "test-jwt-secret"
     UPLOAD_FOLDER = "/tmp/uploads"
 
 # Patch config module
-import config
 config.Config = MockConfig
 
 # Now import using direct file import to avoid app/__init__.py
@@ -276,3 +278,35 @@ class TestPasswordProtectedFile:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+def test_streaming_encryption_decryption_roundtrip():
+    """Verify stream-to-stream chunked encryption and decryption."""
+    import io
+    encrypt_stream_chunked = encryption_utils.encrypt_stream_chunked
+    decrypt_stream_chunked = encryption_utils.decrypt_stream_chunked
+
+    # Test small payload (< 1 chunk)
+    small_data = b"Testing small payload for S3 streaming encryption."
+    key = generate_key()
+    base_nonce, enc_gen = encrypt_stream_chunked(io.BytesIO(small_data), key)
+    ciphertext = b"".join(enc_gen)
+    decrypted = b"".join(decrypt_stream_chunked([ciphertext], key, base_nonce))
+    assert decrypted == small_data
+
+    # Test multi-chunk payload (> 200 KB)
+    multi_chunk_data = b"Multi-chunk cloud data center payload with ChaCha20Poly1305. " * 4000
+    base_nonce_2, enc_gen_2 = encrypt_stream_chunked(io.BytesIO(multi_chunk_data), key)
+    ciphertext_2 = b"".join(enc_gen_2)
+
+    # Test fragmented delivery (arbitrary byte slices to simulate S3/network packet fragmentation)
+    def fragmented_stream(raw_bytes, slice_sz=4096):
+        bio = io.BytesIO(raw_bytes)
+        while True:
+            c = bio.read(slice_sz)
+            if not c:
+                break
+            yield c
+
+    decrypted_2 = b"".join(decrypt_stream_chunked(fragmented_stream(ciphertext_2, 3333), key, base_nonce_2))
+    assert decrypted_2 == multi_chunk_data

@@ -73,3 +73,5 @@ wrapt==2.0.1
 greenlet
 playwright
 pytest-html
+boto3>=1.34.0
+botocore>=1.34.0

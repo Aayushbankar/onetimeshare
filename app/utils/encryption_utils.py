@@ -1,6 +1,6 @@
 
 import os
-from typing import Generator
+from typing import Generator, Optional
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 from argon2.low_level import hash_secret_raw, Type
 from config import Config
@@ -100,5 +100,52 @@ def decrypt_file_chunked(input_path: str, key: bytes, base_nonce: bytes) -> Gene
             chunk = f.read(chunk_length)
             chunk_nonce = _increment_nonce(base_nonce, chunk_num)
             decrypted = cipher.decrypt(chunk_nonce, chunk, None)
+            chunk_num += 1
+            yield decrypted
+
+
+def encrypt_stream_chunked(input_stream, key: bytes, chunk_size: Optional[int] = None):
+    '''
+    Encrypt a binary stream chunk-by-chunk using ChaCha20Poly1305.
+    Returns (base_nonce, generator_of_ciphertext_chunks).
+    '''
+    base_nonce = os.urandom(12)
+    cipher = ChaCha20Poly1305(key)
+    effective_chunk_size = chunk_size or getattr(Config, 'CHUNK_SIZE', 64 * 1024)
+
+    def generator():
+        chunk_num = 0
+        while True:
+            chunk = input_stream.read(effective_chunk_size)
+            if not chunk:
+                break
+            chunk_nonce = _increment_nonce(base_nonce, chunk_num)
+            encrypted = cipher.encrypt(chunk_nonce, chunk, None)
+            chunk_num += 1
+            length_bytes = len(encrypted).to_bytes(4, 'big')
+            yield length_bytes + encrypted
+
+    return base_nonce, generator()
+
+
+def decrypt_stream_chunked(stream_generator: Generator[bytes, None, None], key: bytes, base_nonce: bytes) -> Generator[bytes, None, None]:
+    '''
+    Decrypt an S3 or network stream chunk-by-chunk using ChaCha20Poly1305.
+    Reassembles length-prefixed chunks regardless of stream chunk fragmentation.
+    '''
+    cipher = ChaCha20Poly1305(key)
+    buffer = bytearray()
+    chunk_num = 0
+
+    for data in stream_generator:
+        buffer.extend(data)
+        while len(buffer) >= 4:
+            chunk_len = int.from_bytes(buffer[:4], 'big')
+            if len(buffer) < 4 + chunk_len:
+                break  # Wait for remaining chunk bytes
+            encrypted_chunk = bytes(buffer[4:4 + chunk_len])
+            del buffer[:4 + chunk_len]
+            chunk_nonce = _increment_nonce(base_nonce, chunk_num)
+            decrypted = cipher.decrypt(chunk_nonce, encrypted_chunk, None)
             chunk_num += 1
             yield decrypted

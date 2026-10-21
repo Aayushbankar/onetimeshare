@@ -73,6 +73,14 @@ bp = Blueprint('main', __name__)
 
 
 redis_service = redis_service.RedisService(Config.REDIS_HOST, Config.REDIS_PORT, Config.REDIS_DB)
+
+from app.services.s3_service import S3Service
+s3_service = None
+if getattr(Config, 'STORAGE_BACKEND', 'local') == 's3':
+    try:
+        s3_service = S3Service()
+    except Exception as e:
+        s3_service = None
 # 
 @bp.route('/health')
 @limiter.exempt
@@ -89,15 +97,21 @@ def health_check():
     except Exception:
         pass
         
-    # 2. Dependency: Disk Space / Writable
-    try:
-        test_path = os.path.join(Config.UPLOAD_FOLDER, '.health')
-        with open(test_path, 'w') as f:
-            f.write('1')
-        os.remove(test_path)
-        checks["disk_write"] = True
-    except Exception:
-        pass
+    # 2. Dependency: Storage Backend
+    if getattr(Config, 'STORAGE_BACKEND', 'local') == 's3' and s3_service is not None:
+        try:
+            checks["s3"] = s3_service.ensure_bucket()
+        except Exception:
+            checks["s3"] = False
+    else:
+        try:
+            test_path = os.path.join(Config.UPLOAD_FOLDER, '.health')
+            with open(test_path, 'w') as f:
+                f.write('1')
+            os.remove(test_path)
+            checks["disk_write"] = True
+        except Exception:
+            pass
 
     if all(checks.values()):
         return jsonify({"status": "healthy", "checks": checks}), 200
@@ -149,6 +163,13 @@ def upload_file():
 
         os.remove(temp_path)
 
+        storage_backend = getattr(Config, 'STORAGE_BACKEND', 'local')
+        if storage_backend == 's3' and s3_service is not None:
+            with open(filepath, 'rb') as f_enc:
+                s3_service.upload_file(f_enc, file_name, content_type=file.content_type)
+            if os.path.exists(filepath):
+                os.remove(filepath)
+
         # step 2 : store file metadata in redis
         metadata = {
             'filename': file_name,
@@ -161,7 +182,8 @@ def upload_file():
             'encryption_salt': encryption_salt,
             'encryption_key': encryption_key,
             'encryption_nonce' : base_nonce.hex(),
-            'is_encrypted' : "True"
+            'is_encrypted' : "True",
+            'storage_backend': storage_backend
 
         }
         
@@ -230,7 +252,16 @@ def download_file(token):
                 return render_download_page(token)
             elif metadata.get('is_protected') == 'False':
                 redis_service.increment_counter("unprotected_downloads",1)
-                return serve_and_delete(uuid_file_name,original_file_name,directory_path,token,redis_service,metadata=metadata,password=None)
+                return serve_and_delete(
+                    uuid_file_name,
+                    original_file_name,
+                    directory_path,
+                    token,
+                    redis_service,
+                    metadata=metadata,
+                    password=None,
+                    s3_service=s3_service
+                )
             else:
                 return jsonify({
                     "status": "error",
@@ -326,7 +357,8 @@ def verify_token(token):
                     token,
                     redis_service,
                     password=password,
-                    metadata=metadata
+                    metadata=metadata,
+                    s3_service=s3_service
                 )
             
             else:
