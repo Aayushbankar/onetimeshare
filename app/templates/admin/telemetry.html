@@ -1,0 +1,158 @@
+{% extends "base.html" %}
+{% block title %}Serverless Telemetry & Cgroups Monitor | OneTimeShare{% endblock %}
+
+{% block content %}
+<div class="page-container admin-dashboard">
+    <div class="hero">
+        <h1 class="hero-title">FAAS <span class="hero-accent">TELEMETRY</span></h1>
+        <p class="hero-subtitle">Container Cold-Starts & Linux cgroups v2 Memory Reclamation Monitor</p>
+    </div>
+    
+    <div class="containment-card">
+        <div class="screw screw-tl"></div>
+        <div class="screw screw-tr"></div>
+        <div class="screw screw-bl"></div>
+        <div class="screw screw-br"></div>
+        
+        <!-- Diagnostic Summary Header -->
+        <div class="privacy-notice">
+            <span class="privacy-icon">⚡</span>
+            <div class="privacy-text">
+                <strong>GTU SEM-5 CDCT PRACTICALS 8, 9, 10 COMPLIANCE</strong>
+                <p>Host Cgroups Version: <strong>v{{ aggregates.environment.cgroup_version if aggregates.environment else '2' }}</strong> | Docker Daemon: <strong>{{ 'ONLINE' if aggregates.environment.docker_available else 'SIMULATED / SANDBOX' }}</strong></p>
+            </div>
+        </div>
+        
+        <!-- Live Stats Grid -->
+        <div class="stats-grid">
+            <div class="stat-card">
+                <span class="stat-value" id="val-cold-latency">{{ aggregates.mean_cold_latency_ms | default('0') }} ms</span>
+                <span class="stat-label">MEAN COLD START</span>
+            </div>
+            <div class="stat-card">
+                <span class="stat-value" id="val-warm-latency">{{ aggregates.mean_warm_latency_ms | default('0') }} ms</span>
+                <span class="stat-label">MEAN WARM START</span>
+            </div>
+            <div class="stat-card">
+                <span class="stat-value" id="val-mem-reclaimed">{{ aggregates.total_memory_reclaimed_mb | default('0') }} MB</span>
+                <span class="stat-label">MEMORY RECLAIMED</span>
+            </div>
+            <div class="stat-card">
+                <span class="stat-value" id="val-efficiency">{{ aggregates.avg_reclamation_efficiency_pct | default('0') }}%</span>
+                <span class="stat-label">RECLAMATION EFFICIENCY</span>
+            </div>
+        </div>
+
+        <!-- Benchmark Execution Panel -->
+        <div style="margin: 24px 0; text-align: center;">
+            <button id="btn-run-benchmark" class="btn btn-primary" style="padding: 12px 24px; font-weight: bold; letter-spacing: 1px; cursor: pointer;">
+                🚀 RUN REAL-TIME BENCHMARK (1 COLD vs 3 WARM)
+            </button>
+            <div id="benchmark-status" style="margin-top: 12px; font-size: 0.9rem; color: #a0aec0;"></div>
+        </div>
+
+        <!-- Recent Audit Runs Table -->
+        <h3 style="margin-top: 24px; margin-bottom: 12px; font-size: 1.1rem; letter-spacing: 1px; color: var(--accent-color, #38bdf8);">
+            RECENT SERVERLESS CONTAINER AUDIT RUNS
+        </h3>
+        <div style="overflow-x: auto;">
+            <table class="admin-table">
+                <thead>
+                    <tr>
+                        <th>Run ID</th>
+                        <th>Type</th>
+                        <th>Init Latency</th>
+                        <th>Exec Latency</th>
+                        <th>Total Latency</th>
+                        <th>Peak Memory</th>
+                        <th>Reclaimed</th>
+                        <th>Efficiency</th>
+                    </tr>
+                </thead>
+                <tbody id="telemetry-table-body">
+                    {% if history %}
+                        {% for r in history %}
+                        <tr>
+                            <td><code>{{ r.run_id }}</code></td>
+                            <td>
+                                <span style="padding: 2px 6px; border-radius: 4px; font-weight: bold; background: {{ '#f43f5e' if r.execution_type == 'cold' else '#10b981' }}; color: #fff;">
+                                    {{ r.execution_type | upper }}
+                                </span>
+                            </td>
+                            <td>{{ r.init_latency_ms }} ms</td>
+                            <td>{{ r.exec_latency_ms }} ms</td>
+                            <td><strong>{{ r.total_latency_ms }} ms</strong></td>
+                            <td>{{ (r.memory_metrics.peak_memory_kb / 1024) | round(2) }} MB</td>
+                            <td>{{ (r.memory_metrics.memory_reclaimed_kb / 1024) | round(2) }} MB</td>
+                            <td>{{ r.memory_metrics.reclamation_efficiency_pct }}%</td>
+                        </tr>
+                        {% endfor %}
+                    {% else %}
+                        <tr>
+                            <td colspan="8" style="text-align: center; color: #718096; padding: 16px;">
+                                No telemetry runs recorded yet. Upload a file or run the benchmark above.
+                            </td>
+                        </tr>
+                    {% endif %}
+                </tbody>
+            </table>
+        </div>
+        
+        <!-- Navigation Back -->
+        <div class="admin-nav" style="margin-top: 24px;">
+            <a href="{{ url_for('auth.dashboard') }}" class="nav-card">
+                <span class="nav-icon">🛡️</span>
+                <span class="nav-title">ADMIN DASHBOARD</span>
+            </a>
+            <a href="{{ url_for('main.stats') }}" class="nav-card">
+                <span class="nav-icon">📊</span>
+                <span class="nav-title">APP STATS</span>
+            </a>
+            <a href="{{ url_for('main.index') }}" class="nav-card">
+                <span class="nav-icon">🏠</span>
+                <span class="nav-title">HOME</span>
+            </a>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.getElementById('btn-run-benchmark').addEventListener('click', function() {
+    const btn = this;
+    const statusDiv = document.getElementById('benchmark-status');
+    btn.disabled = true;
+    btn.textContent = '⏳ EXECUTING SERVERLESS BENCHMARK...';
+    statusDiv.textContent = 'Spawning cold container worker and measuring cgroup v2 memory allocation...';
+
+    fetch('{{ url_for("main.telemetry_benchmark") }}', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            token: 'live-console-probe',
+            payload_size_bytes: 32768,
+            warm_iterations: 3
+        })
+    })
+    .then(res => res.json())
+    .then(data => {
+        btn.disabled = false;
+        btn.textContent = '🚀 RUN REAL-TIME BENCHMARK (1 COLD vs 3 WARM)';
+        if (data.status === 'success') {
+            const s = data.benchmark.summary;
+            statusDiv.innerHTML = `✅ Benchmark complete: Cold Start <strong>${s.cold_start_latency_ms} ms</strong> vs Warm <strong>${s.mean_warm_latency_ms} ms</strong> (Overhead: <strong>${s.cold_start_overhead_ms} ms [${s.overhead_multiplier}]</strong>) | Memory Reclaimed: <strong>${(s.memory_reclaimed_kb / 1024).toFixed(2)} MB</strong> (${s.reclamation_efficiency_pct}%)`;
+            // Refresh stats
+            setTimeout(() => { window.location.reload(); }, 1800);
+        } else {
+            statusDiv.textContent = '❌ Benchmark failed: ' + (data.error || 'Unknown error');
+        }
+    })
+    .catch(err => {
+        btn.disabled = false;
+        btn.textContent = '🚀 RUN REAL-TIME BENCHMARK (1 COLD vs 3 WARM)';
+        statusDiv.textContent = '❌ Request failed: ' + err;
+    });
+});
+</script>
+{% endblock %}

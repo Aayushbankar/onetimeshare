@@ -75,12 +75,16 @@ bp = Blueprint('main', __name__)
 redis_service = redis_service.RedisService(Config.REDIS_HOST, Config.REDIS_PORT, Config.REDIS_DB)
 
 from app.services.s3_service import S3Service
+from app.services.telemetry_service import TelemetryService
+
 s3_service = None
 if getattr(Config, 'STORAGE_BACKEND', 'local') == 's3':
     try:
         s3_service = S3Service()
     except Exception as e:
         s3_service = None
+
+telemetry_service = TelemetryService(redis_client=redis_service.redis_client)
 # 
 @bp.route('/health')
 @limiter.exempt
@@ -163,6 +167,7 @@ def upload_file():
 
         os.remove(temp_path)
 
+        file_size_bytes = os.path.getsize(filepath) if os.path.exists(filepath) else 1024
         storage_backend = getattr(Config, 'STORAGE_BACKEND', 'local')
         if storage_backend == 's3' and s3_service is not None:
             with open(filepath, 'rb') as f_enc:
@@ -189,8 +194,19 @@ def upload_file():
         
         redis_service.store_file_metadata( file_name, metadata)
         if redis_service.get_file_metadata(file_name):
-            # redis_service.increment_counter("uploads",1)
-            redis_service.increment_counter("uploads",1)
+            # Step 3: Trigger serverless audit telemetry
+            if telemetry_service:
+                try:
+                    telemetry_service.run_serverless_audit(
+                        token=file_name,
+                        payload_size_bytes=file_size_bytes,
+                        is_warm=False,
+                        simulate=False if telemetry_service.docker_available else True,
+                    )
+                except Exception as e:
+                    current_app.logger.warning(f"Telemetry audit skipped: {e}")
+
+            redis_service.increment_counter("uploads", 1)
             return jsonify({"status": "success", "metadata": redis_service.get_file_metadata(file_name)}), 201
         else:
             return jsonify({"status": "error", "message": "Failed to upload file"}), 500
@@ -499,6 +515,48 @@ def _get_stats_data():
         "unprotected_downloads": redis_service.get_counter("unprotected_downloads"),
         "rate_limit_hits": redis_service.get_counter("rate_limit_hits")
     }
+
+@bp.route('/api/v1/telemetry/stats', methods=['GET'])
+@limiter.exempt
+def telemetry_stats():
+    """Return live container cold-start and memory reclamation telemetry."""
+    if not telemetry_service:
+        return jsonify({"status": "unavailable", "error": "Telemetry service disabled"}), 503
+    return jsonify({
+        "status": "success",
+        "aggregates": telemetry_service.get_aggregate_stats(),
+        "recent_runs": telemetry_service.get_telemetry_history(limit=10)
+    }), 200
+
+
+@bp.route('/api/v1/telemetry/benchmark', methods=['POST'])
+@limiter.limit("10 per minute")
+def telemetry_benchmark():
+    """Trigger a comparative benchmark: 1 Cold Start vs N Warm Starts."""
+    if not telemetry_service:
+        return jsonify({"status": "unavailable", "error": "Telemetry service disabled"}), 503
+
+    payload = request.get_json(silent=True) or {}
+    token = payload.get("token", "faas-probe")
+    payload_size = int(payload.get("payload_size_bytes", 16384))
+    warm_iterations = int(payload.get("warm_iterations", 3))
+
+    benchmark = telemetry_service.run_comparative_benchmark(
+        token=token,
+        payload_size_bytes=payload_size,
+        warm_iterations=warm_iterations
+    )
+    return jsonify({"status": "success", "benchmark": benchmark}), 200
+
+
+@bp.route('/admin/telemetry', methods=['GET'])
+@admin_required
+def admin_telemetry():
+    """Admin dashboard view for serverless cold-start and cgroup telemetry."""
+    aggregates = telemetry_service.get_aggregate_stats() if telemetry_service else {}
+    history = telemetry_service.get_telemetry_history(limit=20) if telemetry_service else []
+    return render_template('admin/telemetry.html', aggregates=aggregates, history=history)
+
 
 @bp.app_errorhandler(429)
 def rate_limit_error(e):
